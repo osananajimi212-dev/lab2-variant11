@@ -1,5 +1,5 @@
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime, timezone
 from threading import RLock
 
 
@@ -29,6 +29,8 @@ SEED_WORKS = [
         "publication_year": 1833,
         "page_count": 224,
         "rating": 8.7,
+        "is_deleted": False,
+        "deleted_at": None,
     },
     {
         "id": 2,
@@ -38,6 +40,8 @@ SEED_WORKS = [
         "publication_year": 1866,
         "page_count": 672,
         "rating": 9.2,
+        "is_deleted": False,
+        "deleted_at": None,
     },
     {
         "id": 3,
@@ -47,6 +51,8 @@ SEED_WORKS = [
         "publication_year": 1869,
         "page_count": 1225,
         "rating": 9.0,
+        "is_deleted": False,
+        "deleted_at": None,
     },
     {
         "id": 4,
@@ -56,6 +62,8 @@ SEED_WORKS = [
         "publication_year": 1862,
         "page_count": 288,
         "rating": 8.4,
+        "is_deleted": False,
+        "deleted_at": None,
     },
 ]
 
@@ -149,7 +157,7 @@ class LiteraryWorkStore:
 
         return cleaned
 
-    def list(self, sort_by="id", order="asc"):
+    def list(self, sort_by="id", order="asc", include_deleted=False):
         """Вернуть записи с сортировкой по любому полю модели."""
         # Проверяем имя поля и направление сортировки из GET-параметров.
         if sort_by not in ALL_FIELDS:
@@ -161,6 +169,10 @@ class LiteraryWorkStore:
 
         with self._lock:
             items = deepcopy(self._items)
+
+        # По умолчанию мягко удаленные записи не попадают в выдачу.
+        if not include_deleted:
+            items = [item for item in items if not item["is_deleted"]]
 
         # Строки сравниваются без учета регистра, числа — по значению.
         def sort_key(item):
@@ -174,7 +186,8 @@ class LiteraryWorkStore:
         with self._lock:
             for item in self._items:
                 if item["id"] == work_id:
-                    return deepcopy(item)
+                    if not item["is_deleted"]:
+                        return deepcopy(item)
         raise NotFoundError(f"Произведение с id={work_id} не найдено")
 
     def create(self, payload):
@@ -182,7 +195,12 @@ class LiteraryWorkStore:
         cleaned = self._validate(payload)
         with self._lock:
             # Идентификатор формируется веб-сервисом автоматически.
-            item = {"id": self._next_id, **cleaned}
+            item = {
+                "id": self._next_id,
+                **cleaned,
+                "is_deleted": False,
+                "deleted_at": None,
+            }
             self._next_id += 1
             self._items.append(item)
             return deepcopy(item)
@@ -193,19 +211,40 @@ class LiteraryWorkStore:
         with self._lock:
             for index, item in enumerate(self._items):
                 if item["id"] == work_id:
+                    if item["is_deleted"]:
+                        raise NotFoundError(
+                            f"Произведение с id={work_id} не найдено"
+                        )
                     if partial:
                         item.update(cleaned)
                     else:
-                        self._items[index] = {"id": work_id, **cleaned}
+                        self._items[index] = {
+                            "id": work_id,
+                            **cleaned,
+                            "is_deleted": False,
+                            "deleted_at": None,
+                        }
                     return deepcopy(self._items[index])
         raise NotFoundError(f"Произведение с id={work_id} не найдено")
 
-    def delete(self, work_id):
-        """Удалить запись по идентификатору и вернуть удаленные данные."""
+    def soft_delete(self, work_id, confirmed=False):
+        """Пометить запись удаленной после явного подтверждения."""
+        if not confirmed:
+            raise ValidationError(
+                "Для мягкого удаления укажите параметр confirm=true"
+            )
+
         with self._lock:
-            for index, item in enumerate(self._items):
+            for item in self._items:
                 if item["id"] == work_id:
-                    return deepcopy(self._items.pop(index))
+                    if item["is_deleted"]:
+                        raise ValidationError(
+                            f"Произведение с id={work_id} уже удалено"
+                        )
+                    # Запись остается в хранилище, меняется только ее состояние.
+                    item["is_deleted"] = True
+                    item["deleted_at"] = datetime.now(timezone.utc).isoformat()
+                    return deepcopy(item)
         raise NotFoundError(f"Произведение с id={work_id} не найдено")
 
     def statistics(self, field=None):
@@ -217,7 +256,11 @@ class LiteraryWorkStore:
             )
 
         with self._lock:
-            items = deepcopy(self._items)
+            items = [
+                deepcopy(item)
+                for item in self._items
+                if not item["is_deleted"]
+            ]
         if not items:
             raise ValidationError("Невозможно вычислить статистику: список пуст")
 

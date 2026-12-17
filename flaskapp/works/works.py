@@ -1,7 +1,7 @@
 from flask import request
 # Namespace разделяет API на части, Resource описывает HTTP-методы,
 # fields задает модели данных для Swagger и маршалинга JSON.
-from flask_restx import Namespace, Resource, fields
+from flask_restx import Namespace, Resource, fields, inputs
 
 from .store import (
     ALL_FIELDS,
@@ -30,12 +30,22 @@ work_model = api.model(
         "publication_year": fields.Integer(required=True, description="Год публикации", example=1967),
         "page_count": fields.Integer(required=True, description="Количество страниц", example=480),
         "rating": fields.Float(required=True, description="Рейтинг от 0 до 10", example=9.5),
+        "is_deleted": fields.Boolean(
+            readonly=True,
+            description="Признак мягкого удаления",
+        ),
+        "deleted_at": fields.String(
+            readonly=True,
+            description="Дата и время мягкого удаления",
+        ),
     },
 )
 
 # В теле POST и PUT поле id не передается: его назначает веб-сервис.
 work_input_model = api.clone("LiteraryWorkInput", work_model)
 work_input_model.pop("id")
+work_input_model.pop("is_deleted")
+work_input_model.pop("deleted_at")
 
 # Для PATCH все поля необязательны, поскольку изменяется часть записи.
 work_patch_model = api.model(
@@ -76,6 +86,23 @@ list_parser.add_argument(
     help="Поле сортировки",
 )
 list_parser.add_argument(
+    "include_deleted",
+    location="args",
+    type=inputs.boolean,
+    default=False,
+    help="Показывать мягко удаленные записи",
+)
+
+# DELETE выполняется только после явного подтверждения в query-параметре.
+delete_parser = api.parser()
+delete_parser.add_argument(
+    "confirm",
+    location="args",
+    type=inputs.boolean,
+    default=False,
+    help="Подтверждение мягкого удаления",
+)
+list_parser.add_argument(
     "order",
     location="args",
     default="asc",
@@ -112,7 +139,11 @@ class WorkList(Resource):
         """Получить список с сортировкой по любому полю."""
         args = list_parser.parse_args()
         try:
-            return store.list(args["sort_by"], args["order"])
+            return store.list(
+                args["sort_by"],
+                args["order"],
+                args["include_deleted"],
+            )
         except ValidationError as error:
             abort_from_error(error)
 
@@ -184,14 +215,17 @@ class WorkItem(Resource):
         except StoreError as error:
             abort_from_error(error)
 
-    # DELETE удаляет запись и возвращает код 204 без тела ответа.
+    # DELETE не уничтожает данные: после confirm=true запись помечается удаленной.
     @api.doc("delete_work")
-    @api.response(204, "Произведение удалено")
+    @api.expect(delete_parser)
+    @api.marshal_with(work_model)
+    @api.response(200, "Произведение мягко удалено")
+    @api.response(400, "Удаление не подтверждено")
     def delete(self, work_id):
-        """Удалить произведение."""
+        """Мягко удалить произведение после подтверждения."""
+        args = delete_parser.parse_args()
         try:
-            store.delete(work_id)
-            return "", 204
-        except NotFoundError as error:
+            return store.soft_delete(work_id, confirmed=args["confirm"])
+        except StoreError as error:
             abort_from_error(error)
 

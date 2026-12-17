@@ -1,12 +1,26 @@
 import os
+import hashlib
+import re
 
 # Подключение библиотек для создания Flask-приложения и JSON-ответов.
-from flask import Flask, jsonify, redirect
+from flask import Flask, jsonify, redirect, request
 # Flask-RESTX используется для REST API и автоматической документации Swagger.
 from flask_restx import Api
 
 # Подключение отдельной части API, оформленной как namespace.
 from works.works import api as works_namespace
+from works.verification import api as verification_namespace
+
+
+VERIFY_TOKEN = 'TUSUR-PROKOPENKO-20261215-B00142DA'
+
+
+def normalize_text(text: str) -> str:
+    """Нормализовать текст перед вычислением проверочного хэша."""
+    lines = [line.strip() for line in text.split("\n")]
+    lines = [line for line in lines if line]
+    lines = [re.sub(r"\s+", " ", line) for line in lines]
+    return "\n".join(lines)
 
 
 def create_app(testing=False):
@@ -35,6 +49,22 @@ def create_app(testing=False):
     )
     # Регистрируем namespace литературных произведений по URL /api/works.
     api.add_namespace(works_namespace, path="/works")
+    # Маршрут добавлен строго по обязательному заданию на верификацию.
+    api.add_namespace(verification_namespace, path="/disease")
+
+    @application.after_request
+    def add_verify_hash(response):
+        """Добавить SHA-256 тела успешного GET служебного маршрута."""
+        if (
+            request.method == "GET"
+            and re.match(r"^/api/disease(?:/[^/]+)?/?$", request.path)
+            and response.status_code == 200
+        ):
+            normalized = normalize_text(response.get_data(as_text=True))
+            response.headers["X-Verify-Hash"] = hashlib.sha256(
+                normalized.encode("utf-8")
+            ).hexdigest()
+        return response
 
     # При обращении к корню перенаправляем пользователя на документацию API.
     @application.get("/")

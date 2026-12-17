@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "flaskapp"))
 # Подключаем фабрику Flask-приложения и учебное хранилище.
 from main import create_app
 from works.store import ALL_FIELDS, store
+from works.verification import reset_verification_records
 
 
 # Корректный набор данных используется в POST- и PUT-запросах тестов.
@@ -27,10 +28,12 @@ def client():
     """Создать изолированный тестовый HTTP-клиент Flask."""
     # Перед каждым тестом возвращаем исходные данные.
     store.reset()
+    reset_verification_records()
     app = create_app(testing=True)
     with app.test_client() as test_client:
         yield test_client
     store.reset()
+    reset_verification_records()
 
 
 def test_root_redirects_to_swagger(client):
@@ -89,8 +92,18 @@ def test_create_update_patch_delete(client):
     assert patched.status_code == 200
     assert patched.get_json()["page_count"] == 160
 
-    assert client.delete(f"/api/works/{work_id}").status_code == 204
+    # Без подтверждения удаление отклоняется.
+    assert client.delete(f"/api/works/{work_id}").status_code == 400
+
+    deleted = client.delete(f"/api/works/{work_id}?confirm=true")
+    assert deleted.status_code == 200
+    assert deleted.get_json()["is_deleted"] is True
+    assert deleted.get_json()["deleted_at"]
     assert client.get(f"/api/works/{work_id}").status_code == 404
+
+    # Запись не уничтожена: ее можно увидеть в служебной выдаче.
+    visible = client.get("/api/works/?include_deleted=true").get_json()
+    assert any(item["id"] == work_id for item in visible)
 
 
 def test_statistics_for_all_numeric_fields(client):
@@ -138,5 +151,24 @@ def test_unknown_id(client):
     assert client.get("/api/works/999").status_code == 404
     assert client.put("/api/works/999", json=NEW_WORK).status_code == 404
     assert client.patch("/api/works/999", json={"rating": 7.5}).status_code == 404
-    assert client.delete("/api/works/999").status_code == 404
+    assert client.delete("/api/works/999?confirm=true").status_code == 404
+
+
+def test_verification_token_and_hash_header(client):
+    payload = {
+        "country": "Verification",
+        "disease": "TUSUR-PROKOPENKO-20261215-B00142DA",
+        "date": "2026-11-08",
+        "sick": 0,
+        "recovered": 0,
+        "deaths": 0,
+    }
+    created = client.post("/api/disease/", json=payload)
+    assert created.status_code == 201
+    assert created.get_json()["disease"] == payload["disease"]
+
+    listed = client.get("/api/disease/")
+    assert listed.status_code == 200
+    assert len(listed.headers["X-Verify-Hash"]) == 64
+    assert listed.get_json()[0]["disease"] == payload["disease"]
 
