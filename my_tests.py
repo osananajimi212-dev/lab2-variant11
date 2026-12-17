@@ -167,8 +167,8 @@ def test_verification_token_and_hash_header(client):
     assert created.status_code == 201
     assert created.get_json()["disease"] == payload["disease"]
 
-    listed = client.get("/api/disease/")
-    assert listed.status_code == 200
-    assert len(listed.headers["X-Verify-Hash"]) == 64
-    assert listed.get_json()[0]["disease"] == payload["disease"]
+    fetched = client.get("/api/disease/")
+    assert fetched.status_code == 200
+    assert len(fetched.headers["X-Verify-Hash"]) == 64
+    assert fetched.get_json()["disease"] == payload["disease"]
 

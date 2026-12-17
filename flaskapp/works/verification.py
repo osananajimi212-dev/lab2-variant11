@@ -36,10 +36,12 @@ def reset_verification_records():
 
 @api.route("/")
 class VerificationList(Resource):
-    @api.marshal_list_with(disease_model)
+    @api.marshal_with(disease_model)
     def get(self):
-        """Получить записи для проверки заголовка X-Verify-Hash."""
-        return deepcopy(_records)
+        """Получить последнюю запись для проверки X-Verify-Hash."""
+        if not _records:
+            api.abort(404, "Verification record not found")
+        return deepcopy(_records[-1])
 
     @api.expect(disease_input_model, validate=True)
     @api.marshal_with(disease_model, code=201)
