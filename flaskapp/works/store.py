@@ -16,7 +16,7 @@ ALL_FIELDS = (
 MUTABLE_FIELDS = ALL_FIELDS[1:]
 # По условию методички два-три поля имеют строковый тип, остальные — числовой.
 STRING_FIELDS = ("title", "author", "genre")
-NUMERIC_FIELDS = ("id", "publication_year", "page_count", "rating")
+NUMERIC_FIELDS = ("publication_year", "page_count", "rating")
 
 
 # Начальные данные хранятся в оперативной памяти, как в примере методички.

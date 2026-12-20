@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "flaskapp"))
 # Подключаем фабрику Flask-приложения и учебное хранилище.
 from main import create_app
 from works.store import ALL_FIELDS, store
-from works.verification import reset_verification_records
 
 
 # Корректный набор данных используется в POST- и PUT-запросах тестов.
@@ -28,12 +27,10 @@ def client():
     """Создать изолированный тестовый HTTP-клиент Flask."""
     # Перед каждым тестом возвращаем исходные данные.
     store.reset()
-    reset_verification_records()
     app = create_app(testing=True)
     with app.test_client() as test_client:
         yield test_client
     store.reset()
-    reset_verification_records()
 
 
 def test_root_redirects_to_swagger(client):
@@ -111,7 +108,7 @@ def test_statistics_for_all_numeric_fields(client):
     response = client.get("/api/works/statistics")
     assert response.status_code == 200
     data = response.get_json()
-    assert set(data) == {"id", "publication_year", "page_count", "rating"}
+    assert set(data) == {"publication_year", "page_count", "rating"}
     assert data["page_count"] == {
         "minimum": 224.0,
         "maximum": 1225.0,
@@ -147,6 +144,20 @@ def test_incomplete_put_and_empty_patch(client):
     assert client.patch("/api/works/1", json={}).status_code == 400
 
 
+@pytest.mark.parametrize(
+    "request_kwargs",
+    (
+        {},
+        {"data": "not-json", "content_type": "text/plain"},
+        {"json": ["not", "an", "object"]},
+    ),
+)
+def test_non_object_request_body_uses_domain_error(client, request_kwargs):
+    response = client.post("/api/works/", **request_kwargs)
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "Тело запроса должно быть объектом JSON"
+
+
 def test_unknown_id(client):
     assert client.get("/api/works/999").status_code == 404
     assert client.put("/api/works/999", json=NEW_WORK).status_code == 404
@@ -156,19 +167,20 @@ def test_unknown_id(client):
 
 def test_verification_token_and_hash_header(client):
     payload = {
-        "country": "Verification",
-        "disease": "TUSUR-PROKOPENKO-20261215-B00142DA",
-        "date": "2026-11-08",
-        "sick": 0,
-        "recovered": 0,
-        "deaths": 0,
+        "title": "TUSUR-PROKOPENKO-20261220-5FC6072C",
+        "author": "Проверка",
+        "genre": "тестовая запись",
+        "publication_year": 2026,
+        "page_count": 1,
+        "rating": 10,
     }
-    created = client.post("/api/disease/", json=payload)
+    created = client.post("/api/works/", json=payload)
     assert created.status_code == 201
-    assert created.get_json()["disease"] == payload["disease"]
+    assert created.get_json()["title"] == payload["title"]
 
-    fetched = client.get("/api/disease/")
+    work_id = created.get_json()["id"]
+    fetched = client.get(f"/api/works/{work_id}")
     assert fetched.status_code == 200
     assert len(fetched.headers["X-Verify-Hash"]) == 64
-    assert fetched.get_json()["disease"] == payload["disease"]
+    assert fetched.get_json()["title"] == payload["title"]
 

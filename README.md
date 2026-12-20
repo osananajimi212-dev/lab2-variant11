@@ -52,9 +52,10 @@ PUT    /api/works/1                       полная замена данных
 PATCH  /api/works/1                       частичное изменение
 DELETE /api/works/1?confirm=true          мягкое удаление с подтверждением
 GET    /api/works/?include_deleted=true   список вместе с удаленными записями
-POST   /api/disease/                      служебная проверочная запись
-GET    /api/disease/                      ответ с заголовком X-Verify-Hash
 ```
+
+Если успешный GET-запрос к `/api/works/` возвращает созданную проверочную
+запись с `VERIFY_TOKEN`, сервис добавляет к ответу заголовок `X-Verify-Hash`.
 
 Пример тела POST-запроса:
 

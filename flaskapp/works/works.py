@@ -92,6 +92,13 @@ list_parser.add_argument(
     default=False,
     help="Показывать мягко удаленные записи",
 )
+list_parser.add_argument(
+    "order",
+    location="args",
+    default="asc",
+    choices=("asc", "desc"),
+    help="Направление сортировки",
+)
 
 # DELETE выполняется только после явного подтверждения в query-параметре.
 delete_parser = api.parser()
@@ -101,13 +108,6 @@ delete_parser.add_argument(
     type=inputs.boolean,
     default=False,
     help="Подтверждение мягкого удаления",
-)
-list_parser.add_argument(
-    "order",
-    location="args",
-    default="asc",
-    choices=("asc", "desc"),
-    help="Направление сортировки",
 )
 
 # Необязательный параметр выбора одного числового поля для статистики.
@@ -149,13 +149,13 @@ class WorkList(Resource):
 
     # POST /api/works/ — данные берутся из JSON-тела запроса.
     @api.doc("create_work")
-    @api.expect(work_input_model, validate=True)
+    @api.expect(work_input_model)
     @api.marshal_with(work_model, code=201)
     @api.response(400, "Некорректные данные")
     def post(self):
         """Добавить литературное произведение."""
         try:
-            return store.create(request.get_json()), 201
+            return store.create(request.get_json(silent=True)), 201
         except ValidationError as error:
             abort_from_error(error)
 
@@ -195,23 +195,31 @@ class WorkItem(Resource):
 
     # PUT полностью заменяет все изменяемые поля записи.
     @api.doc("replace_work")
-    @api.expect(work_input_model, validate=True)
+    @api.expect(work_input_model)
     @api.marshal_with(work_model)
     def put(self, work_id):
         """Полностью заменить данные произведения."""
         try:
-            return store.update(work_id, request.get_json(), partial=False)
+            return store.update(
+                work_id,
+                request.get_json(silent=True),
+                partial=False,
+            )
         except StoreError as error:
             abort_from_error(error)
 
     # PATCH изменяет только переданные поля записи.
     @api.doc("update_work")
-    @api.expect(work_patch_model, validate=True)
+    @api.expect(work_patch_model)
     @api.marshal_with(work_model)
     def patch(self, work_id):
         """Частично изменить данные произведения."""
         try:
-            return store.update(work_id, request.get_json(), partial=True)
+            return store.update(
+                work_id,
+                request.get_json(silent=True),
+                partial=True,
+            )
         except StoreError as error:
             abort_from_error(error)
 

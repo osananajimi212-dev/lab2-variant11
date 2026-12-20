@@ -9,10 +9,9 @@ from flask_restx import Api
 
 # Подключение отдельной части API, оформленной как namespace.
 from works.works import api as works_namespace
-from works.verification import api as verification_namespace
 
 
-VERIFY_TOKEN = 'TUSUR-PROKOPENKO-20261215-B00142DA'
+VERIFY_TOKEN = "TUSUR-PROKOPENKO-20261220-5FC6072C"
 
 
 def normalize_text(text: str) -> str:
@@ -28,11 +27,12 @@ def create_app(testing=False):
     # Создаем экземпляр приложения Flask.
     application = Flask(__name__)
     # В тестовом режиме Flask возвращает исключения тестовому клиенту.
-    # RESTX_VALIDATE включает проверку тела запроса по Swagger-модели.
+    # Входные данные проверяет слой хранилища, поэтому сообщения об ошибках
+    # одинаковы для пустого тела, не-JSON и JSON неправильного типа.
     application.config.update(
         TESTING=testing,
         RESTX_MASK_SWAGGER=False,
-        RESTX_VALIDATE=True,
+        RESTX_VALIDATE=False,
     )
 
     # Описываем веб-сервис. Эти сведения отображаются в Swagger UI.
@@ -49,16 +49,15 @@ def create_app(testing=False):
     )
     # Регистрируем namespace литературных произведений по URL /api/works.
     api.add_namespace(works_namespace, path="/works")
-    # Маршрут добавлен строго по обязательному заданию на верификацию.
-    api.add_namespace(verification_namespace, path="/disease")
 
     @application.after_request
     def add_verify_hash(response):
-        """Добавить SHA-256 тела успешного GET служебного маршрута."""
+        """Добавить SHA-256 ответа GET, содержащего проверочный токен."""
         if (
             request.method == "GET"
-            and re.match(r"^/api/disease(?:/[^/]+)?/?$", request.path)
+            and request.path.startswith("/api/works/")
             and response.status_code == 200
+            and VERIFY_TOKEN in response.get_data(as_text=True)
         ):
             normalized = normalize_text(response.get_data(as_text=True))
             response.headers["X-Verify-Hash"] = hashlib.sha256(
