@@ -4,8 +4,8 @@ from flask import request
 from flask_restx import Namespace, Resource, fields, inputs
 
 from .store import (
-    ALL_FIELDS,
     NUMERIC_FIELDS,
+    SORTABLE_FIELDS,
     NotFoundError,
     StoreError,
     ValidationError,
@@ -82,15 +82,8 @@ list_parser.add_argument(
     "sort_by",
     location="args",
     default="id",
-    choices=ALL_FIELDS,
+    choices=SORTABLE_FIELDS,
     help="Поле сортировки",
-)
-list_parser.add_argument(
-    "include_deleted",
-    location="args",
-    type=inputs.boolean,
-    default=False,
-    help="Показывать мягко удаленные записи",
 )
 list_parser.add_argument(
     "order",
@@ -98,6 +91,13 @@ list_parser.add_argument(
     default="asc",
     choices=("asc", "desc"),
     help="Направление сортировки",
+)
+list_parser.add_argument(
+    "include_deleted",
+    location="args",
+    type=inputs.boolean,
+    default=False,
+    help="Показывать мягко удаленные записи",
 )
 
 # DELETE выполняется только после явного подтверждения в query-параметре.

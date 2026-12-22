@@ -13,6 +13,8 @@ ALL_FIELDS = (
     "page_count",
     "rating",
 )
+SERVER_FIELDS = ("is_deleted", "deleted_at")
+SORTABLE_FIELDS = ALL_FIELDS + SERVER_FIELDS
 MUTABLE_FIELDS = ALL_FIELDS[1:]
 # По условию методички два-три поля имеют строковый тип, остальные — числовой.
 STRING_FIELDS = ("title", "author", "genre")
@@ -160,9 +162,9 @@ class LiteraryWorkStore:
     def list(self, sort_by="id", order="asc", include_deleted=False):
         """Вернуть записи с сортировкой по любому полю модели."""
         # Проверяем имя поля и направление сортировки из GET-параметров.
-        if sort_by not in ALL_FIELDS:
+        if sort_by not in SORTABLE_FIELDS:
             raise ValidationError(
-                "sort_by должен быть одним из: " + ", ".join(ALL_FIELDS)
+                "sort_by должен быть одним из: " + ", ".join(SORTABLE_FIELDS)
             )
         if order not in ("asc", "desc"):
             raise ValidationError("order должен иметь значение asc или desc")
@@ -177,7 +179,10 @@ class LiteraryWorkStore:
         # Строки сравниваются без учета регистра, числа — по значению.
         def sort_key(item):
             value = item[sort_by]
-            return value.casefold() if isinstance(value, str) else value
+            normalized = value.casefold() if isinstance(value, str) else value
+            # Составной ключ позволяет сортировать deleted_at, где часть
+            # значений равна None, не сравнивая None со строкой.
+            return value is None, normalized
 
         return sorted(items, key=sort_key, reverse=order == "desc")
 

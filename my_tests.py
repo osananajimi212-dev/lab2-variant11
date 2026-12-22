@@ -1,3 +1,4 @@
+import hashlib
 import sys
 from pathlib import Path
 
@@ -7,8 +8,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent / "flaskapp"))
 
 # Подключаем фабрику Flask-приложения и учебное хранилище.
-from main import create_app
-from works.store import ALL_FIELDS, store
+from main import create_app, normalize_text
+from works.store import SORTABLE_FIELDS, store
 
 
 # Корректный набор данных используется в POST- и PUT-запросах тестов.
@@ -54,16 +55,24 @@ def test_list_and_get(client):
     assert client.get("/api/works/1").get_json()["title"] == "Евгений Онегин"
 
 
-@pytest.mark.parametrize("field", ALL_FIELDS)
+@pytest.mark.parametrize("field", SORTABLE_FIELDS)
 @pytest.mark.parametrize("order", ("asc", "desc"))
 def test_sorting_by_every_field(client, field, order):
     # Параметризация проверяет оба направления сортировки для каждого поля.
-    response = client.get(f"/api/works/?sort_by={field}&order={order}")
+    created = client.post("/api/works/", json=NEW_WORK)
+    work_id = created.get_json()["id"]
+    assert client.delete(f"/api/works/{work_id}?confirm=true").status_code == 200
+    response = client.get(
+        f"/api/works/?sort_by={field}&order={order}&include_deleted=true"
+    )
     assert response.status_code == 200
     values = [item[field] for item in response.get_json()]
     expected = sorted(
         values,
-        key=lambda value: value.casefold() if isinstance(value, str) else value,
+        key=lambda value: (
+            value is None,
+            value.casefold() if isinstance(value, str) else value,
+        ),
         reverse=order == "desc",
     )
     assert values == expected
@@ -167,7 +176,7 @@ def test_unknown_id(client):
 
 def test_verification_token_and_hash_header(client):
     payload = {
-        "title": "TUSUR-PROKOPENKO-20261220-5FC6072C",
+        "title": "TUSUR-PROKOPENKO-20261221-BE325975",
         "author": "Проверка",
         "genre": "тестовая запись",
         "publication_year": 2026,
@@ -181,6 +190,9 @@ def test_verification_token_and_hash_header(client):
     work_id = created.get_json()["id"]
     fetched = client.get(f"/api/works/{work_id}")
     assert fetched.status_code == 200
-    assert len(fetched.headers["X-Verify-Hash"]) == 64
+    expected_hash = hashlib.sha256(
+        normalize_text(fetched.get_data(as_text=True)).encode("utf-8")
+    ).hexdigest()
+    assert fetched.headers["X-Verify-Hash"] == expected_hash
     assert fetched.get_json()["title"] == payload["title"]
 

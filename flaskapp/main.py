@@ -11,7 +11,7 @@ from flask_restx import Api
 from works.works import api as works_namespace
 
 
-VERIFY_TOKEN = "TUSUR-PROKOPENKO-20261220-5FC6072C"
+VERIFY_TOKEN = "TUSUR-PROKOPENKO-20261221-BE325975"
 
 
 def normalize_text(text: str) -> str:
